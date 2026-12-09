@@ -1,0 +1,60 @@
+name: Deploy Flutter web to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Get Flutter dependencies
+        working-directory: serum_classifier_app
+        run: flutter pub get
+
+      - name: Build Flutter web
+        working-directory: serum_classifier_app
+        env:
+          RENDER_API_BASE_URL: ${{ vars.RENDER_API_BASE_URL }}
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ -z "$RENDER_API_BASE_URL" ]; then
+            echo "Set the RENDER_API_BASE_URL Actions variable to the Render service URL."
+            exit 1
+          fi
+          flutter build web --release \
+            --base-href "/${REPOSITORY_NAME}/" \
+            --dart-define=SERUM_API_BASE_URL="${RENDER_API_BASE_URL}"
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: serum_classifier_app/build/web
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
