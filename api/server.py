@@ -4,13 +4,11 @@ api/server.py
 FastAPI backend for the Serum Classifier Flutter app.
 
 Supports two swappable model formats via SERUM_MODEL_PATH (env var):
-  1. PyTorch Mobile Lite / TorchScript (.ptl or TorchScript .pt), e.g.:
-       models/model.ptl  (default)
-       results_mobilenet_vs_efficientnet/mobile/mobilenetv3_small_combined.ptl
-     Input : (N, 3, 128, 128) ImageNet-normalized RGB tensor
-     Output: (N, 2) -> [bilirubin_prob, hemoglobin_prob]
-
-  2. Unified multimodal dict bundle (.pt), e.g.:
+  1. Multimodal TorchScript (.ptl or .pt), default models/model.ptl:
+     image + [sex, log1p(age_months)] -> [bilirubin mg/dL, hemoglobin g/dL]
+  2. Single-input classification TorchScript (.ptl or .pt):
+     image -> [bilirubin probability, hemoglobin probability]
+  3. Unified multimodal dict bundle (.pt), e.g.:
        AG/unified_serum_model.pt
      Input : up to 5 images (224x224) + sex + age_months
      Output: continuous regression values + classification probabilities + fold details
@@ -126,9 +124,21 @@ def _classify_bilirubin_from_value(value_mgdl: float) -> str:
 
 # ── Global model cache ────────────────────────────────────────────────────────
 _loaded_model: Any = None
-_loaded_model_type: str = ""  # "torchscript" | "unified_bundle"
+_loaded_model_type: str = ""  # "torchscript" | "torchscript_multimodal" | "unified_bundle"
 _loaded_model_path: str = ""
 _backbone: Optional[nn.Module] = None
+
+
+def _torchscript_model_type(model: torch.jit.ScriptModule) -> str:
+    input_count = len(model.forward.schema.arguments) - 1
+    if input_count == 1:
+        return "torchscript"
+    if input_count == 2:
+        return "torchscript_multimodal"
+    raise ValueError(
+        f"Unsupported TorchScript model input count {input_count}: "
+        f"{model.forward.schema}"
+    )
 
 
 def _load_model(force_reload: bool = False):
@@ -146,7 +156,7 @@ def _load_model(force_reload: bool = False):
         model = torch.jit.load(model_path, map_location="cpu")
         model.eval()
         _loaded_model = model
-        _loaded_model_type = "torchscript"
+        _loaded_model_type = _torchscript_model_type(model)
         _loaded_model_path = model_path
         return _loaded_model, _loaded_model_type
 
@@ -155,7 +165,7 @@ def _load_model(force_reload: bool = False):
         model = torch.jit.load(model_path, map_location="cpu")
         model.eval()
         _loaded_model = model
-        _loaded_model_type = "torchscript"
+        _loaded_model_type = _torchscript_model_type(model)
         _loaded_model_path = model_path
         return _loaded_model, _loaded_model_type
     except RuntimeError:
@@ -214,6 +224,55 @@ def _predict_torchscript(
             "classification": bil_class,
             "fold_values": [],
             "fold_probs": [round(float(p), 4) for p in bil_probs],
+        },
+        "attention_weights": [],
+        "image_count": len(pil_images),
+    }
+
+
+def _predict_multimodal_torchscript(
+    model: torch.jit.ScriptModule,
+    pil_images: List[Image.Image],
+    sex: int,
+    age_months: int,
+) -> Dict[str, Any]:
+    batch = torch.stack([IMG_TRANSFORM_128(img) for img in pil_images])
+    log_age = math.log1p(max(age_months, 0))
+    tabular = torch.tensor(
+        [[float(sex), log_age]], dtype=torch.float32
+    ).repeat(len(pil_images), 1)
+
+    with torch.no_grad():
+        out = model(batch, tabular)
+
+    if out.ndim != 2 or out.shape[0] != len(pil_images) or out.shape[1] != 2:
+        raise ValueError(
+            "Expected multimodal model output with shape "
+            f"({len(pil_images)}, 2), got {tuple(out.shape)}"
+        )
+
+    predictions = out.cpu().numpy()
+    bil_value = max(0.0, float(np.mean(predictions[:, 0])))
+    hb_value = max(0.0, float(np.mean(predictions[:, 1])))
+
+    return {
+        "model_name": os.path.basename(_loaded_model_path),
+        "model_type": "regression_and_classification",
+        "hemoglobin": {
+            "value": round(hb_value, 4),
+            "value_si": round(hb_value * 10, 2),
+            "probability": None,
+            "classification": _classify_hb_from_value(hb_value),
+            "fold_values": [],
+            "fold_probs": [],
+        },
+        "bilirubin": {
+            "value": round(bil_value, 4),
+            "value_si": round(bil_value * 17.104, 2),
+            "probability": None,
+            "classification": _classify_bilirubin_from_value(bil_value),
+            "fold_values": [],
+            "fold_probs": [],
         },
         "attention_weights": [],
         "image_count": len(pil_images),
@@ -352,4 +411,10 @@ async def predict(
 
     if model_type == "torchscript":
         return _predict_torchscript(model, pil_images)
-    return _predict_bundle(model, pil_images, sex, age_months)
+    if model_type == "torchscript_multimodal":
+        return _predict_multimodal_torchscript(
+            model, pil_images, sex, age_months
+        )
+    if model_type == "unified_bundle":
+        return _predict_bundle(model, pil_images, sex, age_months)
+    raise RuntimeError(f"Unsupported loaded model type: {model_type}")
