@@ -3,6 +3,5 @@
 !Dockerfile
 !api/
 !api/**
-!results_mobilenet_vs_efficientnet_multimodal_regression/
-!results_mobilenet_vs_efficientnet_multimodal_regression/mobile/
-!results_mobilenet_vs_efficientnet_multimodal_regression/mobile/mobilenetv3_small_multimodal_reg_combined.ptl
+!models/
+!models/model.ptl

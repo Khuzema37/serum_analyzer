@@ -5,7 +5,7 @@ FastAPI backend for the Serum Classifier Flutter app.
 
 Supports two swappable model formats via SERUM_MODEL_PATH (env var):
   1. PyTorch Mobile Lite / TorchScript (.ptl or TorchScript .pt), e.g.:
-       results_mobilenet_vs_efficientnet/mobile/efficientnet_b0_combined.ptl  (default)
+       models/model.ptl  (default)
        results_mobilenet_vs_efficientnet/mobile/mobilenetv3_small_combined.ptl
      Input : (N, 3, 128, 128) ImageNet-normalized RGB tensor
      Output: (N, 2) -> [bilirubin_prob, hemoglobin_prob]
@@ -47,9 +47,8 @@ _PROJECT_DIR = os.path.dirname(_HERE)
 
 DEFAULT_MODEL_PATH = os.path.join(
     _PROJECT_DIR,
-    "results_mobilenet_vs_efficientnet_multimodal_regression",
-    "mobile",
-    "mobilenetv3_small_multimodal_reg_combined.ptl",
+    "models",
+    "model.ptl",
 )
 
 
