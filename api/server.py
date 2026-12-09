@@ -24,8 +24,10 @@ To swap models without changing code:
 from __future__ import annotations
 
 import io
+import gc
 import math
 import os
+import threading
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,7 +36,6 @@ from PIL import Image
 
 import torch
 import torch.nn as nn
-from torchvision import models, transforms
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -98,17 +99,20 @@ class MultiViewAttentionNet(nn.Module):
         return logit, weights.squeeze(0).squeeze(-1)
 
 
-IMG_TRANSFORM_128 = transforms.Compose([
-    transforms.Resize((128, 128)),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-])
+_IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(
+    3, 1, 1
+)
+_IMAGENET_STD = torch.tensor([0.229, 0.224, 0.225], dtype=torch.float32).view(
+    3, 1, 1
+)
 
-IMG_TRANSFORM_224 = transforms.Compose([
-    transforms.Resize((224, 224)),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-])
+
+def _transform_image(image: Image.Image, size: int) -> torch.Tensor:
+    resampling = getattr(Image, "Resampling", Image).BILINEAR
+    resized = image.resize((size, size), resample=resampling)
+    pixels = np.array(resized, dtype=np.float32, copy=True) / 255.0
+    tensor = torch.from_numpy(pixels).permute(2, 0, 1)
+    return (tensor - _IMAGENET_MEAN) / _IMAGENET_STD
 
 
 # ── Classification helpers (low / normal / high) ──────────────────────────────
@@ -132,8 +136,9 @@ def _classify_bilirubin_from_value(value_mgdl: float) -> str:
 _loaded_model: Any = None
 _loaded_model_type: str = ""  # "torchscript" | "torchscript_multimodal" | "unified_bundle"
 _loaded_model_path: str = ""
+_prediction_model_type: str = ""
 _backbone: Optional[nn.Module] = None
-_gatekeeper_model: Optional[torch.jit.ScriptModule] = None
+_model_lock = threading.RLock()
 
 
 def _torchscript_model_type(model: torch.jit.ScriptModule) -> str:
@@ -148,8 +153,17 @@ def _torchscript_model_type(model: torch.jit.ScriptModule) -> str:
     )
 
 
+def _release_loaded_model() -> None:
+    global _loaded_model, _loaded_model_path, _loaded_model_type
+    _loaded_model = None
+    _loaded_model_path = ""
+    _loaded_model_type = ""
+    gc.collect()
+
+
 def _load_model(force_reload: bool = False):
-    global _loaded_model, _loaded_model_type, _loaded_model_path, _backbone
+    global _loaded_model, _loaded_model_type, _loaded_model_path
+    global _prediction_model_type, _backbone
 
     model_path = get_model_path()
     if not force_reload and _loaded_model is not None and _loaded_model_path == model_path:
@@ -158,12 +172,15 @@ def _load_model(force_reload: bool = False):
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"Model file not found: {model_path}")
 
+    _release_loaded_model()
+
     # Try TorchScript / PyTorch Mobile Lite (.ptl or traced .pt) first
     if model_path.endswith(".ptl"):
         model = torch.jit.load(model_path, map_location="cpu")
         model.eval()
         _loaded_model = model
         _loaded_model_type = _torchscript_model_type(model)
+        _prediction_model_type = _loaded_model_type
         _loaded_model_path = model_path
         return _loaded_model, _loaded_model_type
 
@@ -173,6 +190,7 @@ def _load_model(force_reload: bool = False):
         model.eval()
         _loaded_model = model
         _loaded_model_type = _torchscript_model_type(model)
+        _prediction_model_type = _loaded_model_type
         _loaded_model_path = model_path
         return _loaded_model, _loaded_model_type
     except RuntimeError:
@@ -180,6 +198,8 @@ def _load_model(force_reload: bool = False):
         if not isinstance(bundle, dict) or "bilirubin_folds" not in bundle:
             raise ValueError(f"Unsupported .pt file format at {model_path}")
         if _backbone is None:
+            from torchvision import models
+
             backbone = models.efficientnet_b0(
                 weights=models.EfficientNet_B0_Weights.DEFAULT
             )
@@ -188,28 +208,36 @@ def _load_model(force_reload: bool = False):
             _backbone = backbone
         _loaded_model = bundle
         _loaded_model_type = "unified_bundle"
+        _prediction_model_type = _loaded_model_type
         _loaded_model_path = model_path
         return _loaded_model, _loaded_model_type
 
 
 def _load_gatekeeper_model() -> torch.jit.ScriptModule:
-    global _gatekeeper_model
-    if _gatekeeper_model is None:
-        if not os.path.exists(GATEKEEPER_MODEL_PATH):
-            raise FileNotFoundError(
-                f"Serum gatekeeper model not found: {GATEKEEPER_MODEL_PATH}"
-            )
-        model = torch.jit.load(GATEKEEPER_MODEL_PATH, map_location="cpu")
-        model.eval()
-        _gatekeeper_model = model
-    return _gatekeeper_model
+    global _loaded_model, _loaded_model_path, _loaded_model_type
+    if (
+        _loaded_model is not None
+        and _loaded_model_path == GATEKEEPER_MODEL_PATH
+    ):
+        return _loaded_model
+    if not os.path.exists(GATEKEEPER_MODEL_PATH):
+        raise FileNotFoundError(
+            f"Serum gatekeeper model not found: {GATEKEEPER_MODEL_PATH}"
+        )
+    _release_loaded_model()
+    model = torch.jit.load(GATEKEEPER_MODEL_PATH, map_location="cpu")
+    model.eval()
+    _loaded_model = model
+    _loaded_model_path = GATEKEEPER_MODEL_PATH
+    _loaded_model_type = "gatekeeper"
+    return model
 
 
 # ── Inference helpers ──────────────────────────────────────────────────────────
 def _score_gatekeeper(
     model: torch.jit.ScriptModule, pil_images: List[Image.Image]
 ) -> float:
-    batch = torch.stack([IMG_TRANSFORM_128(img) for img in pil_images])
+    batch = torch.stack([_transform_image(img, 128) for img in pil_images])
     with torch.no_grad():
         out = model(batch)
     if out.numel() != len(pil_images):
@@ -223,7 +251,7 @@ def _score_gatekeeper(
 def _predict_torchscript(
     model: torch.jit.ScriptModule, pil_images: List[Image.Image]
 ) -> Dict[str, Any]:
-    batch = torch.stack([IMG_TRANSFORM_128(img) for img in pil_images])
+    batch = torch.stack([_transform_image(img, 128) for img in pil_images])
     with torch.no_grad():
         out = model(batch)  # (N, 2): [bilirubin_prob, hemoglobin_prob]
 
@@ -270,7 +298,7 @@ def _predict_multimodal_torchscript(
     sex: int,
     age_months: int,
 ) -> Dict[str, Any]:
-    batch = torch.stack([IMG_TRANSFORM_128(img) for img in pil_images])
+    batch = torch.stack([_transform_image(img, 128) for img in pil_images])
     log_age = math.log1p(max(age_months, 0))
     tabular = torch.tensor(
         [[float(sex), log_age]], dtype=torch.float32
@@ -359,7 +387,7 @@ def _predict_bundle(
     bundle: dict, pil_images: List[Image.Image], sex: int, age_months: int
 ) -> Dict[str, Any]:
     assert _backbone is not None
-    batch = torch.stack([IMG_TRANSFORM_224(img) for img in pil_images])
+    batch = torch.stack([_transform_image(img, 224) for img in pil_images])
     with torch.no_grad():
         feats = _backbone(batch).numpy().astype(np.float32)
 
@@ -397,21 +425,27 @@ def _predict_bundle(
 
 
 def _run_inference(
-    model: Any,
-    model_type: str,
     pil_images: List[Image.Image],
     sex: int,
     age_months: int,
 ) -> Dict[str, Any]:
-    if model_type == "torchscript":
-        return _predict_torchscript(model, pil_images)
-    if model_type == "torchscript_multimodal":
-        return _predict_multimodal_torchscript(
-            model, pil_images, sex, age_months
-        )
-    if model_type == "unified_bundle":
-        return _predict_bundle(model, pil_images, sex, age_months)
-    raise RuntimeError(f"Unsupported loaded model type: {model_type}")
+    with _model_lock:
+        model, model_type = _load_model()
+        if model_type == "torchscript":
+            return _predict_torchscript(model, pil_images)
+        if model_type == "torchscript_multimodal":
+            return _predict_multimodal_torchscript(
+                model, pil_images, sex, age_months
+            )
+        if model_type == "unified_bundle":
+            return _predict_bundle(model, pil_images, sex, age_months)
+        raise RuntimeError(f"Unsupported loaded model type: {model_type}")
+
+
+def _run_gatekeeper(pil_images: List[Image.Image]) -> float:
+    with _model_lock:
+        model = _load_gatekeeper_model()
+        return _score_gatekeeper(model, pil_images)
 
 
 # ── FastAPI App ───────────────────────────────────────────────────────────────
@@ -420,8 +454,6 @@ async def lifespan(app: FastAPI):
     torch.set_num_threads(1)
     _load_model()
     print(f"[Serum API] Loaded {_loaded_model_type} model: {_loaded_model_path}")
-    _load_gatekeeper_model()
-    print(f"[Serum API] Loaded serum gatekeeper model: {GATEKEEPER_MODEL_PATH}")
     yield
 
 
@@ -442,7 +474,7 @@ async def health():
         "status": "ok",
         "model_name": os.path.basename(model_path),
         "model_path": model_path,
-        "model_type": _loaded_model_type,
+        "model_type": _prediction_model_type,
         "gatekeeper_model": os.path.basename(GATEKEEPER_MODEL_PATH),
     }
 
@@ -467,8 +499,7 @@ async def check_serum(images: List[UploadFile] = File(...)):
                 status_code=400, detail=f"Invalid image upload: {image.filename}"
             ) from exc
 
-    model = _load_gatekeeper_model()
-    probability = await run_in_threadpool(_score_gatekeeper, model, pil_images)
+    probability = await run_in_threadpool(_run_gatekeeper, pil_images)
     status = (
         "detected"
         if probability >= 0.65
@@ -494,13 +525,11 @@ async def predict(
     if len(images) > 5:
         images = images[:5]
 
-    model, model_type = _load_model()
-
     pil_images = []
     for f in images:
         data = await f.read()
         pil_images.append(Image.open(io.BytesIO(data)).convert("RGB"))
 
     return await run_in_threadpool(
-        _run_inference, model, model_type, pil_images, sex, age_months
+        _run_inference, pil_images, sex, age_months
     )
