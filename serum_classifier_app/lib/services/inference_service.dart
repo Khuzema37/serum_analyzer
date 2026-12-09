@@ -132,7 +132,7 @@ class InferenceService {
     request.fields['sex'] = sex.toString();
     request.fields['age_months'] = ageMonths.toString();
 
-    final streamed = await request.send().timeout(const Duration(seconds: 60));
+    final streamed = await request.send().timeout(const Duration(seconds: 180));
     final response = await http.Response.fromStream(streamed);
     if (response.statusCode != 200) {
       throw Exception('Backend error ${response.statusCode}: ${response.body}');

@@ -38,6 +38,7 @@ from torchvision import models, transforms
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 # ── Paths & Configurable Model Selection ──────────────────────────────────────
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -362,9 +363,28 @@ def _predict_bundle(
     }
 
 
+def _run_inference(
+    model: Any,
+    model_type: str,
+    pil_images: List[Image.Image],
+    sex: int,
+    age_months: int,
+) -> Dict[str, Any]:
+    if model_type == "torchscript":
+        return _predict_torchscript(model, pil_images)
+    if model_type == "torchscript_multimodal":
+        return _predict_multimodal_torchscript(
+            model, pil_images, sex, age_months
+        )
+    if model_type == "unified_bundle":
+        return _predict_bundle(model, pil_images, sex, age_months)
+    raise RuntimeError(f"Unsupported loaded model type: {model_type}")
+
+
 # ── FastAPI App ───────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    torch.set_num_threads(1)
     _load_model()
     print(f"[Serum API] Loaded {_loaded_model_type} model: {_loaded_model_path}")
     yield
@@ -409,12 +429,6 @@ async def predict(
         data = await f.read()
         pil_images.append(Image.open(io.BytesIO(data)).convert("RGB"))
 
-    if model_type == "torchscript":
-        return _predict_torchscript(model, pil_images)
-    if model_type == "torchscript_multimodal":
-        return _predict_multimodal_torchscript(
-            model, pil_images, sex, age_months
-        )
-    if model_type == "unified_bundle":
-        return _predict_bundle(model, pil_images, sex, age_months)
-    raise RuntimeError(f"Unsupported loaded model type: {model_type}")
+    return await run_in_threadpool(
+        _run_inference, model, model_type, pil_images, sex, age_months
+    )
