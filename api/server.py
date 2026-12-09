@@ -49,6 +49,11 @@ DEFAULT_MODEL_PATH = os.path.join(
     "models",
     "model.ptl",
 )
+GATEKEEPER_MODEL_PATH = os.path.join(
+    _PROJECT_DIR,
+    "models",
+    "serum_gatekeeper.ptl",
+)
 
 
 def get_model_path() -> str:
@@ -128,6 +133,7 @@ _loaded_model: Any = None
 _loaded_model_type: str = ""  # "torchscript" | "torchscript_multimodal" | "unified_bundle"
 _loaded_model_path: str = ""
 _backbone: Optional[nn.Module] = None
+_gatekeeper_model: Optional[torch.jit.ScriptModule] = None
 
 
 def _torchscript_model_type(model: torch.jit.ScriptModule) -> str:
@@ -186,7 +192,34 @@ def _load_model(force_reload: bool = False):
         return _loaded_model, _loaded_model_type
 
 
+def _load_gatekeeper_model() -> torch.jit.ScriptModule:
+    global _gatekeeper_model
+    if _gatekeeper_model is None:
+        if not os.path.exists(GATEKEEPER_MODEL_PATH):
+            raise FileNotFoundError(
+                f"Serum gatekeeper model not found: {GATEKEEPER_MODEL_PATH}"
+            )
+        model = torch.jit.load(GATEKEEPER_MODEL_PATH, map_location="cpu")
+        model.eval()
+        _gatekeeper_model = model
+    return _gatekeeper_model
+
+
 # ── Inference helpers ──────────────────────────────────────────────────────────
+def _score_gatekeeper(
+    model: torch.jit.ScriptModule, pil_images: List[Image.Image]
+) -> float:
+    batch = torch.stack([IMG_TRANSFORM_128(img) for img in pil_images])
+    with torch.no_grad():
+        out = model(batch)
+    if out.numel() != len(pil_images):
+        raise ValueError(
+            "Expected one gatekeeper score per image, "
+            f"got output shape {tuple(out.shape)}"
+        )
+    return float(out.reshape(-1).clamp(0.0, 1.0).max().item())
+
+
 def _predict_torchscript(
     model: torch.jit.ScriptModule, pil_images: List[Image.Image]
 ) -> Dict[str, Any]:
@@ -387,6 +420,8 @@ async def lifespan(app: FastAPI):
     torch.set_num_threads(1)
     _load_model()
     print(f"[Serum API] Loaded {_loaded_model_type} model: {_loaded_model_path}")
+    _load_gatekeeper_model()
+    print(f"[Serum API] Loaded serum gatekeeper model: {GATEKEEPER_MODEL_PATH}")
     yield
 
 
@@ -408,6 +443,43 @@ async def health():
         "model_name": os.path.basename(model_path),
         "model_path": model_path,
         "model_type": _loaded_model_type,
+        "gatekeeper_model": os.path.basename(GATEKEEPER_MODEL_PATH),
+    }
+
+
+@app.post("/check-serum")
+async def check_serum(images: List[UploadFile] = File(...)):
+    if not images:
+        raise HTTPException(status_code=400, detail="At least one image is required.")
+    if len(images) > 2:
+        raise HTTPException(
+            status_code=400,
+            detail="At most two images can be checked (selected and original).",
+        )
+
+    pil_images = []
+    for image in images:
+        data = await image.read()
+        try:
+            pil_images.append(Image.open(io.BytesIO(data)).convert("RGB"))
+        except (OSError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid image upload: {image.filename}"
+            ) from exc
+
+    model = _load_gatekeeper_model()
+    probability = await run_in_threadpool(_score_gatekeeper, model, pil_images)
+    status = (
+        "detected"
+        if probability >= 0.65
+        else "uncertain"
+        if probability >= 0.30
+        else "not_detected"
+    )
+    return {
+        "status": status,
+        "detected": status == "detected",
+        "probability": probability,
     }
 
 

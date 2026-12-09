@@ -5,3 +5,4 @@
 !api/**
 !models/
 !models/model.ptl
+!models/serum_gatekeeper.ptl

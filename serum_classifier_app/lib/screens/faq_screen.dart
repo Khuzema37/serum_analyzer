@@ -51,7 +51,7 @@ class _FaqScreenState extends State<FaqScreen> {
       ),
       (
         q: 'Why does it say "No Serum Tube Detected"?',
-        a: 'Before running predictions, an on-device gatekeeper model verifies that the image shows a serum tube. Try capturing the tube against a plain background and cropping closer to the serum column.',
+        a: 'Before running predictions, a serum-tube gatekeeper checks the image. Android runs this check on-device; the website sends the image to its backend for checking. Try capturing the tube against a plain background and cropping closer to the serum column.',
       ),
       (
         q: 'What units are supported in the results?',

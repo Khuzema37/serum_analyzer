@@ -56,6 +56,9 @@ class InferenceService {
   /// Scans the image using `serum_gatekeeper.ptl` to confirm an Eppendorf / serum tube.
   Future<SerumScanResult> checkSerum(XFile image,
       {XFile? originalImage}) async {
+    if (kIsWeb || useRemoteBackend) {
+      return _checkSerumRemote(image: image, originalImage: originalImage);
+    }
     if (!kIsWeb && !useRemoteBackend && Platform.isAndroid) {
       final res =
           await _channel.invokeMapMethod<String, dynamic>('checkSerum', {
@@ -72,8 +75,58 @@ class InferenceService {
       };
       return SerumScanResult(status: status, probability: prob);
     }
-    return const SerumScanResult(
-        status: SerumScanStatus.detected, probability: 1.0);
+    return _checkSerumRemote(image: image, originalImage: originalImage);
+  }
+
+  Future<SerumScanResult> _checkSerumRemote({
+    required XFile image,
+    XFile? originalImage,
+  }) async {
+    final request =
+        http.MultipartRequest('POST', Uri.parse('$baseUrl/check-serum'));
+
+    Future<void> addImage(XFile file) async {
+      final extension = file.name.split('.').last.toLowerCase();
+      final subtype = switch (extension) {
+        'png' => 'png',
+        'webp' => 'webp',
+        _ => 'jpeg',
+      };
+      request.files.add(http.MultipartFile.fromBytes(
+        'images',
+        await file.readAsBytes(),
+        filename: file.name,
+        contentType: MediaType('image', subtype),
+      ));
+    }
+
+    await addImage(image);
+    if (originalImage != null &&
+        !identical(originalImage, image) &&
+        (originalImage.path != image.path || originalImage.path.isEmpty)) {
+      await addImage(originalImage);
+    }
+
+    final streamed = await request.send().timeout(const Duration(seconds: 180));
+    final response = await http.Response.fromStream(streamed);
+    if (response.statusCode != 200) {
+      throw Exception(
+          'Serum check failed ${response.statusCode}: ${response.body}');
+    }
+
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final rawStatus = json['status'] as String?;
+    final probability = (json['probability'] as num?)?.toDouble();
+    if (probability == null) {
+      throw const FormatException('Serum check response has no probability.');
+    }
+    final status = switch (rawStatus) {
+      'detected' => SerumScanStatus.detected,
+      'uncertain' => SerumScanStatus.uncertain,
+      'not_detected' => SerumScanStatus.notDetected,
+      _ => throw FormatException('Unknown serum check status: $rawStatus'),
+    };
+    return SerumScanResult(status: status, probability: probability);
   }
 
   Future<PredictionResult> predict({
