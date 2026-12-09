@@ -32,16 +32,11 @@ jobs:
       - name: Build Flutter web
         working-directory: serum_classifier_app
         env:
-          RENDER_API_BASE_URL: ${{ vars.RENDER_API_BASE_URL }}
           REPOSITORY_NAME: ${{ github.event.repository.name }}
         run: |
-          if [ -z "$RENDER_API_BASE_URL" ]; then
-            echo "Set the RENDER_API_BASE_URL Actions variable to the Render service URL."
-            exit 1
-          fi
           flutter build web --release \
             --base-href "/${REPOSITORY_NAME}/" \
-            --dart-define=SERUM_API_BASE_URL="${RENDER_API_BASE_URL}"
+            --dart-define=SERUM_API_BASE_URL="https://serum-analyzer.onrender.com"
 
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v4
