@@ -56,8 +56,10 @@ class AppTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final isDark = AppColors.isDark(context);
-    final primaryText = isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final secondaryText = isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final primaryText =
+        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
+    final secondaryText =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
     final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
     final stickyBg = isDark ? AppColors.darkBackground : AppColors.background;
 
@@ -90,7 +92,8 @@ class AppTopBar extends StatelessWidget {
               context: context,
               onPressed: () => Navigator.pop(context),
               tooltip: 'Back',
-              icon: Icon(Icons.arrow_back_rounded, color: primaryText, size: 18),
+              icon:
+                  Icon(Icons.arrow_back_rounded, color: primaryText, size: 18),
             ),
           ],
           const SizedBox(width: 8),
@@ -109,10 +112,10 @@ class AppTopBar extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(
-                      fontSize: 19,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: primaryText,
-                      letterSpacing: -0.3,
+                      letterSpacing: -0.25,
                     ),
                   ),
                 ),
@@ -126,7 +129,7 @@ class AppTopBar extends StatelessWidget {
                       maxLines: 1,
                       softWrap: false,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: secondaryText,
                       ),
@@ -150,7 +153,7 @@ class AppTopBar extends StatelessWidget {
               child: Icon(
                 isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
                 key: ValueKey(isDark),
-                color: isDark ? const Color(0xFFFBBF24) : AppColors.secondaryBlue,
+                color: isDark ? const Color(0xFFFBBF24) : AppColors.primaryTeal,
                 size: 18,
               ),
             ),

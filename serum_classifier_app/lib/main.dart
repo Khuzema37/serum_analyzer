@@ -35,7 +35,7 @@ class SerumClassifierApp extends StatelessWidget {
     );
 
     return MaterialApp(
-      title: 'Serum Analyzer',
+      title: 'Cattle Serum Colour Analyzer',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

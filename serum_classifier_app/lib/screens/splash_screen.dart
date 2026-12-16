@@ -20,7 +20,7 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
-  static const _splashDuration = Duration(seconds: 10);
+  static const _splashDuration = Duration(seconds: 8);
 
   late final AnimationController _particleController;
   late final AnimationController _orbitController;
@@ -239,7 +239,7 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                         const SizedBox(height: 24),
                         const Text(
-                          'Cattle Serum Analyzer',
+                          'Cattle Serum Colour Analyzer',
                           style: TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w800,
@@ -357,7 +357,7 @@ class _FloatingParticlesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final twoPi = math.pi * 2;
+    const twoPi = math.pi * 2;
 
     for (int i = 0; i < 14; i++) {
       final seed = i * 0.6180339;

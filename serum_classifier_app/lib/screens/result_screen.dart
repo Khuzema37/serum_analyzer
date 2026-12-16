@@ -1,5 +1,5 @@
-/// result_screen.dart – Analysis Results Screen with dark mode support,
-/// gradient cards, sliding unit segmented control, and blue/teal biomarker cards.
+/// result_screen.dart – Bovine Organic Analysis Results screen with
+/// value-only Hemoglobin (Rose) & Bilirubin (Amber) cards and SI switcher.
 library;
 
 import 'package:flutter/material.dart';
@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/app_top_bar.dart';
 import '../widgets/biomarker_card.dart';
+import '../widgets/organic_bottom_dock.dart';
 import '../widgets/spatial_surface.dart';
 import '../widgets/xfile_image.dart';
 
@@ -62,261 +63,232 @@ class _ResultScreenState extends State<ResultScreen> {
         isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
     final secondaryText =
         isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final subtleSurface =
-        isDark ? AppColors.darkSurfaceSubtle : AppColors.surfaceSubtle;
 
     final hb = result.hemoglobin;
     final bil = result.bilirubin;
-
     final hbNum = _showSI
-        ? hb.valueGL.toStringAsFixed(0)
-        : hb.valueGdL.toStringAsFixed(1);
+        ? '~ ${hb.valueGL.toStringAsFixed(0)}'
+        : '~ ${hb.valueGdL.toStringAsFixed(1)}';
     final bilNum = _showSI
-        ? bil.valueUmolL.toStringAsFixed(1)
-        : bil.valueMgDL.toStringAsFixed(2);
-    final hbAccent =
-        isDark ? AppColors.secondaryBlueLight : AppColors.secondaryBlue;
+        ? '~ ${bil.valueUmolL.toStringAsFixed(1)}'
+        : '~ ${bil.valueMgDL.toStringAsFixed(2)}';
 
     return Scaffold(
       drawer: const AppDrawer(currentRoute: DrawerRoute.home),
       body: SpatialBackground(
         child: Column(
           children: [
-            // ── Static Top Bar (pinned, bottom border when scrolled) ───────
             ValueListenableBuilder<bool>(
               valueListenable: _isScrolled,
               builder: (_, scrolled, __) => AppTopBar(
                 title: 'Analysis Results',
+                subtitle: 'Measured Biomarker Values',
                 showBackButton: false,
                 showBottomBorder: scrolled,
               ),
             ),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 560;
-                  return ListView(
-                    controller: _scrollController,
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.horizontal,
-                      8,
-                      AppSpacing.horizontal,
-                      28,
-                    ),
-                    children: [
-                      // ── Compact Sample Information ─────────────────────────────
-                      SpatialCard(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            if (state.selectedImage != null)
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.horizontal,
+                  4,
+                  AppSpacing.horizontal,
+                  10,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Sample Summary Strip
+                    SpatialCard(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          if (state.selectedImage != null)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: SizedBox(
+                                width: 46,
+                                height: 46,
                                 child: XFileImage(
                                   file: state.selectedImage!,
-                                  width: 52,
-                                  height: 52,
                                   fit: BoxFit.cover,
                                 ),
-                              )
-                            else
-                              Container(
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  color: subtleSurface,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: borderColor),
-                                ),
-                                child: Icon(Icons.biotech_outlined,
-                                    color: secondaryText),
                               ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Showing results for ...',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: primaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${state.sex == 0 ? 'Female' : 'Male'} • ${state.ageMonths} months',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: secondaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ).animate().fadeIn(duration: 260.ms),
+                    const SizedBox(height: 12),
+
+                    // Conventional / SI Unit Pill Switcher
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppColors.darkSurfaceSubtle
+                            : const Color(0xFFF5F5F4).withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0xFF27272A)
+                              : AppColors.border.withValues(alpha: 0.85),
+                        ),
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final tabWidth = constraints.maxWidth / 2;
+                          return Stack(
+                            children: [
+                              AnimatedPositioned(
+                                duration: const Duration(milliseconds: 260),
+                                curve: Curves.easeInOutCubic,
+                                left: _showSI ? tabWidth : 0,
+                                top: 0,
+                                bottom: 0,
+                                width: tabWidth,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF1E2926)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: AppShadows.subtle(context),
+                                  ),
+                                ),
+                              ),
+                              Row(
                                 children: [
-                                  Text(
-                                    'Serum Sample',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      color: primaryText,
+                                  Expanded(
+                                    child: _UnitPill(
+                                      label: 'Conventional Units',
+                                      selected: !_showSI,
+                                      onTap: () =>
+                                          setState(() => _showSI = false),
                                     ),
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    '${state.sex == 0 ? "Female" : "Male"} • ${state.ageMonths} months',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      color: secondaryText,
+                                  Expanded(
+                                    child: _UnitPill(
+                                      label: 'SI Units',
+                                      selected: _showSI,
+                                      onTap: () =>
+                                          setState(() => _showSI = true),
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                          ],
-                        ),
-                      )
-                          .animate()
-                          .fadeIn(
-                              delay: 130.ms,
-                              duration: 380.ms,
-                              curve: Curves.easeOut)
-                          .slideY(
-                              begin: 0.05,
-                              end: 0,
-                              delay: 130.ms,
-                              duration: 380.ms,
-                              curve: Curves.easeOutCubic),
-                      const SizedBox(height: 16),
+                            ],
+                          );
+                        },
+                      ),
+                    ).animate().fadeIn(delay: 70.ms, duration: 260.ms),
+                    const SizedBox(height: 12),
 
-                      // ── Unit Conversion Segmented Control ──────────────────────
-                      _UnitSegmentedControl(
-                        showSI: _showSI,
-                        onChanged: (v) => setState(() => _showSI = v),
-                      )
-                          .animate()
-                          .fadeIn(
-                              delay: 190.ms,
-                              duration: 360.ms,
-                              curve: Curves.easeOut)
-                          .slideY(
-                              begin: 0.05,
-                              end: 0,
-                              delay: 190.ms,
-                              duration: 360.ms,
-                              curve: Curves.easeOutCubic),
-                      const SizedBox(height: AppSpacing.sectionGap),
+                    // Hemoglobin Card (Rose accent, value-only)
+                    BiomarkerCard(
+                      title: 'Hemoglobin',
+                      iconData: Icons.water_drop_outlined,
+                      accentColor:
+                          isDark ? AppColors.hbRoseDark : AppColors.hbRose,
+                      predictedNumber: hbNum,
+                      unitLabel: _showSI
+                          ? HemoglobinResult.siUnit
+                          : HemoglobinResult.unit,
+                      normalRef: _showSI
+                          ? HemoglobinResult.refSI
+                          : HemoglobinResult.refConventional,
+                      shortCode: 'HB',
+                      animationDelayMs: 130,
+                    ),
+                    const SizedBox(height: 12),
 
-                      // ── Result Cards (Hemoglobin & Bilirubin) ──────────────────
-                      if (isWide)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: BiomarkerCard(
-                                title: 'Hemoglobin',
-                                iconData: Icons.water_drop_outlined,
-                                accentColor: hbAccent,
-                                predictedNumber: hbNum,
-                                unitLabel: _showSI
-                                    ? HemoglobinResult.siUnit
-                                    : HemoglobinResult.unit,
-                                normalRef: _showSI
-                                    ? HemoglobinResult.refSI
-                                    : HemoglobinResult.refConventional,
-                                animationDelayMs: 250,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: BiomarkerCard(
-                                title: 'Bilirubin',
-                                iconData: Icons.science_outlined,
-                                accentColor: AppColors.primaryTeal,
-                                predictedNumber: bilNum,
-                                unitLabel: _showSI
-                                    ? BilirubinResult.siUnit
-                                    : BilirubinResult.unit,
-                                normalRef: _showSI
-                                    ? BilirubinResult.refSI
-                                    : BilirubinResult.refConventional,
-                                animationDelayMs: 320,
-                              ),
-                            ),
-                          ],
-                        )
-                      else ...[
-                        BiomarkerCard(
-                          title: 'Hemoglobin',
-                          iconData: Icons.water_drop_outlined,
-                          accentColor: hbAccent,
-                          predictedNumber: hbNum,
-                          unitLabel: _showSI
-                              ? HemoglobinResult.siUnit
-                              : HemoglobinResult.unit,
-                          normalRef: _showSI
-                              ? HemoglobinResult.refSI
-                              : HemoglobinResult.refConventional,
-                          animationDelayMs: 250,
-                        ),
-                        const SizedBox(height: 16),
-                        BiomarkerCard(
-                          title: 'Bilirubin',
-                          iconData: Icons.science_outlined,
-                          accentColor: AppColors.primaryTeal,
-                          predictedNumber: bilNum,
-                          unitLabel: _showSI
-                              ? BilirubinResult.siUnit
-                              : BilirubinResult.unit,
-                          normalRef: _showSI
-                              ? BilirubinResult.refSI
-                              : BilirubinResult.refConventional,
-                          animationDelayMs: 320,
-                        ),
-                      ],
-                      const SizedBox(height: 24),
+                    // Bilirubin Card (Amber accent, value-only)
+                    BiomarkerCard(
+                      title: 'Bilirubin',
+                      iconData: Icons.science_outlined,
+                      accentColor: isDark
+                          ? AppColors.biliAmberDark
+                          : AppColors.biliAmber,
+                      predictedNumber: bilNum,
+                      unitLabel: _showSI
+                          ? BilirubinResult.siUnit
+                          : BilirubinResult.unit,
+                      normalRef: _showSI
+                          ? BilirubinResult.refSI
+                          : BilirubinResult.refConventional,
+                      shortCode: 'TBIL',
+                      animationDelayMs: 190,
+                    ),
+                    const SizedBox(height: 16),
 
-                      // ── Bottom Action: Analyze Another Sample ──────────────────
-                      Container(
-                        height: AppSpacing.buttonHeight,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: AppShadows.soft(context,
-                              tint: AppColors.primaryTeal),
-                        ),
-                        child: FilledButton.icon(
-                          onPressed: () {
-                            state.reset();
-                            Navigator.pop(context);
-                          },
-                          icon: const Icon(Icons.add_photo_alternate_outlined,
-                              size: 22),
-                          label: const Text(
-                            'Analyze Another Sample',
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w700),
-                          ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryTeal,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                        ),
-                      )
-                          .animate()
-                          .fadeIn(
-                              delay: 390.ms,
-                              duration: 360.ms,
-                              curve: Curves.easeOut)
-                          .slideY(
-                              begin: 0.06,
-                              end: 0,
-                              delay: 390.ms,
-                              duration: 360.ms,
-                              curve: Curves.easeOutCubic),
-                      const SizedBox(height: 14),
-
-                      Text(
-                        'Research use only • Not a clinical diagnostic device',
+                    // Analyze Another Sample CTA
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        state.reset();
+                        Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.add_circle_outline_rounded,
+                          size: 19),
+                      label: const Text(
+                        'Analyze Another Sample',
                         style: TextStyle(
-                          fontSize: 12,
-                          color: secondaryText,
-                          fontWeight: FontWeight.w500,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
                         ),
-                        textAlign: TextAlign.center,
-                      ).animate().fadeIn(delay: 440.ms, duration: 320.ms),
-                    ],
-                  );
-                },
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryTeal,
+                        foregroundColor: Colors.white,
+                        elevation: 4,
+                        shadowColor:
+                            AppColors.primaryTeal.withValues(alpha: 0.30),
+                        minimumSize:
+                            const Size.fromHeight(AppSpacing.buttonHeight),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                    ).animate().fadeIn(delay: 250.ms, duration: 260.ms),
+                    const SizedBox(height: 8),
+                    Text(
+                      '• Not a clinical diagnostic device. ',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: secondaryText.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+            const OrganicBottomDock(currentTab: DockTab.analyze),
           ],
         ),
       ),
@@ -324,76 +296,41 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 }
 
-class _UnitSegmentedControl extends StatelessWidget {
-  final bool showSI;
-  final ValueChanged<bool> onChanged;
+class _UnitPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-  const _UnitSegmentedControl({
-    required this.showSI,
-    required this.onChanged,
+  const _UnitPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : AppColors.card,
-        borderRadius: BorderRadius.circular(14),
-        border:
-            Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
-        boxShadow: AppShadows.subtle(context),
-      ),
-      child: Stack(
-        children: [
-          AnimatedAlign(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            alignment: showSI ? Alignment.centerRight : Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: 0.5,
-              heightFactor: 1.0,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.primaryTeal,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              _buildSegment(context, label: 'Conventional Units', isSI: false),
-              _buildSegment(context, label: 'SI Units', isSI: true),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSegment(BuildContext context,
-      {required String label, required bool isSI}) {
-    final isDark = AppColors.isDark(context);
-    final selected = showSI == isSI;
-    final unselectedText =
+    final secondaryText =
         isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
 
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(isSI),
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
         child: Center(
           child: AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 180),
+            curve: Curves.easeInOut,
             style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : unselectedText,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: selected
+                  ? (isDark
+                      ? AppColors.darkSuccessText
+                      : AppColors.primaryTealDark)
+                  : secondaryText,
             ),
-            child: Text(label, textAlign: TextAlign.center),
+            child: Text(label),
           ),
         ),
       ),

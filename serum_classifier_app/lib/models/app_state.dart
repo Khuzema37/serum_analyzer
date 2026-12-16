@@ -72,4 +72,15 @@ class AppState extends ChangeNotifier {
     errorMessage = '';
     notifyListeners();
   }
+
+  void resetAll() {
+    status = AppStatus.idle;
+    originalImage = null;
+    selectedImage = null;
+    sex = 0;
+    ageMonths = 24;
+    result = null;
+    errorMessage = '';
+    notifyListeners();
+  }
 }

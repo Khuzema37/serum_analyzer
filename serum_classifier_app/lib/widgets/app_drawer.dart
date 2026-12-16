@@ -7,10 +7,11 @@ import '../models/app_state.dart';
 import '../screens/faq_screen.dart';
 import '../screens/guide_screen.dart';
 import '../screens/home_screen.dart';
+import '../screens/privacy_policy_screen.dart';
 import '../theme/app_theme.dart';
 import 'cattle_logo.dart';
 
-enum DrawerRoute { home, guide, faq }
+enum DrawerRoute { home, guide, faq, privacy }
 
 class AppDrawer extends StatelessWidget {
   final DrawerRoute currentRoute;
@@ -22,18 +23,34 @@ class AppDrawer extends StatelessWidget {
 
   void _navigate(BuildContext context, DrawerRoute target) {
     Navigator.pop(context); // close drawer
-    if (target == currentRoute) return;
 
     if (target == DrawerRoute.home) {
+      context.read<AppState>().resetAll();
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        PageRouteBuilder<void>(
+          pageBuilder: (_, __, ___) => const HomeScreen(),
+          transitionsBuilder: (_, animation, __, child) => FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            ),
+            child: child,
+          ),
+          transitionDuration: const Duration(milliseconds: 280),
+        ),
         (route) => false,
       );
       return;
     }
 
-    final Widget page =
-        target == DrawerRoute.guide ? const GuideScreen() : const FaqScreen();
+    if (target == currentRoute) return;
+
+    final Widget page = switch (target) {
+      DrawerRoute.guide => const GuideScreen(),
+      DrawerRoute.faq => const FaqScreen(),
+      DrawerRoute.privacy => const PrivacyPolicyScreen(),
+      DrawerRoute.home => const HomeScreen(),
+    };
 
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -93,7 +110,7 @@ class AppDrawer extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Cattle Serum',
+                          'Cattle Serum Colour Analyzer',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
@@ -111,14 +128,14 @@ class AppDrawer extends StatelessWidget {
 
             // Menu Items
             _DrawerItem(
-              icon: Icons.biotech_outlined,
-              label: 'Analyze Sample',
+              icon: Icons.home_rounded,
+              label: 'Home',
               selected: currentRoute == DrawerRoute.home,
               onTap: () => _navigate(context, DrawerRoute.home),
             ),
             _DrawerItem(
               icon: Icons.menu_book_outlined,
-              label: 'How to Use the App',
+              label: 'App Guide',
               selected: currentRoute == DrawerRoute.guide,
               onTap: () => _navigate(context, DrawerRoute.guide),
             ),
@@ -127,6 +144,12 @@ class AppDrawer extends StatelessWidget {
               label: "Frequently Asked Questions",
               selected: currentRoute == DrawerRoute.faq,
               onTap: () => _navigate(context, DrawerRoute.faq),
+            ),
+            _DrawerItem(
+              icon: Icons.privacy_tip_outlined,
+              label: 'Privacy Policy',
+              selected: currentRoute == DrawerRoute.privacy,
+              onTap: () => _navigate(context, DrawerRoute.privacy),
             ),
 
             const Spacer(),
